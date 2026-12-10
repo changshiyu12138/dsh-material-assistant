@@ -203,6 +203,8 @@ window.__ModuleLoader__.load({
       .ma-lrow{display:grid;grid-template-columns:38px 92px 1fr;gap:2px 8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:transparent;color:var(--dsw-alias-label-primary,#1f2329);padding:6px 9px;cursor:pointer;font:inherit;font-size:12px}
       .ma-lrow:last-child{border-bottom:0}
       .ma-lrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1))}
+      .ma-lrow.on{background:var(--dsw-alias-interactive-bg-hover-accent,rgba(65,118,230,.14));box-shadow:inset 2px 0 0 var(--dsw-alias-state-business-primary,#4176e6)}
+      .ma-lrow.on .ma-lno,.ma-lrow.on .ma-ltype{color:var(--dsw-alias-state-business-primary,#4176e6)}
       .ma-lno{color:var(--dsw-alias-label-caption,#9aa0a8);font-family:var(--ds-font-family-code,monospace);font-size:11px}
       .ma-ltype{color:var(--dsw-alias-label-tertiary,#8a8f99);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .ma-lmain{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -390,10 +392,12 @@ window.__ModuleLoader__.load({
       }
 
       // 点列表里的一行 -> 在预览区打开这张卡（就地改，保存时写回原行）
+      // 点列表里的一行 -> 在预览区打开这张卡（同一时间只开一张，换行会替换掉上一张）
       const editRow = (r) => {
         const row = {}
         COLS_ALL.forEach(c => { row[c[1]] = r[c[1]] })
-        setItems(prev => [{ kind: 'edit', rowNum: r.row, url: '', ok: true, include: false, row }, ...prev.filter(x => !(x.kind === 'edit' && x.rowNum === r.row))])
+        setItems(prev => [{ kind: 'edit', rowNum: r.row, url: '', ok: true, include: false, row },
+          ...prev.filter(x => x.kind !== 'edit')])
         setTimeout(() => {
           const el = document.getElementById('ma-preview')
           if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -501,6 +505,7 @@ window.__ModuleLoader__.load({
         return out
       }
       const editItems = items.filter(x => x.kind === 'edit')
+      const editingRow = editItems.length ? editItems[0].rowNum : null
       const newItems = items.filter(x => x.kind !== 'edit' && x.ok && x.include)
       // 新增行：必须先勾选；编辑行：不用勾选，库文件名用行里原有的
       const missing = (newItems.length ? rowChecks(newItems, true, true) : ['勾选要写入的行'])
@@ -533,7 +538,7 @@ window.__ModuleLoader__.load({
             (libs.libraryPath || '—') + ' · ' + (libs.footprintPath || '—') +
             (libs.libraryPath ? '' : '（先选表格）')),
 
-        h('div', { className: 'ma-sec' }, '② 表格里的器件（点一行进来改）'),
+        h('div', { className: 'ma-sec' }, '② 表格里的器件（点一行进来改，一次一行）'),
         h('div', { className: 'ma-row' },
           h('input', { className: 'ma-inp grow', value: q, spellCheck: false,
             placeholder: '筛选：型号 / 料号 / 类型 / 描述', onChange: e => setQ(e.target.value) }),
@@ -549,7 +554,7 @@ window.__ModuleLoader__.load({
                 : (target ? (kw ? '没有匹配的行' : '工作表里还没有器件') : '先选目标表格'))
             }
             return list.map(r => h('button', {
-              key: r.row, className: 'ma-lrow', title: '点这一行在下面修改',
+              key: r.row, className: 'ma-lrow' + (editingRow === r.row ? ' on' : ''), title: '点这一行在下面修改',
               onClick: () => editRow(r),
             },
               h('span', { className: 'ma-lno' }, '#' + r.row),
@@ -559,7 +564,7 @@ window.__ModuleLoader__.load({
             ))
           })()
         ),
-        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行已入库。点一行会打开下面的预览卡，改完点「保存修改」写回原行。'),
+        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行已入库。一次只编辑一行：点一行打开下面的预览卡，改完点「保存修改」写回原行。'),
 
         h('div', { className: 'ma-sec' }, '③ 粘贴商品链接'),
         h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',

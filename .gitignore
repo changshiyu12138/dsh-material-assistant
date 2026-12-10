@@ -1,0 +1,19 @@
+node_modules/
+__pycache__/
+*.py[cod]
+*.log
+
+# 本机运行数据（备份、上次选中的表格等）
+backups/
+state.json
+.dsh/
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 测试时留下的表格副本
+_*.xlsx
+~$*.xlsx

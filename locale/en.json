@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Material assistant",
+    "description": "Paste an SZLCSC product link in chat; the agent parses it into a naming-compliant row for your parts Excel, shows a preview, and writes it after you confirm. Adds a sidebar entry with a quick-copy guide.",
+    "detail": "docs/DETAIL.md"
+  }
+}

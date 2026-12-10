@@ -1,0 +1,9 @@
+- insert:
+    - id: material-assistant
+      name: '@local/dsh-material-assistant'
+      config:
+        # 留空即可：目标表格用面板里的「选择文件…」设定，设定后会记在本机 state.json 里。
+        targetPath: ''
+        sheetName: 'New Material'
+        # Python 解释器留空则自动用 DSH 自带运行时里的 python；需要指定时再填绝对路径。
+        pythonPath: ''

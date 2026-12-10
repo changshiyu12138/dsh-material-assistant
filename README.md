@@ -49,11 +49,12 @@ git clone https://github.com/changshiyu12138/dsh-material-assistant.git
 ## 用起来
 
 1. 打开面板，点「选择文件…」选你的物料表，点「设为当前表格」（会记住）。
-2. 粘贴链接，一行一条。
-3. 点「解析」。每条会展开成一张卡片：18 列按 A→R 顺序全部列出（料号 B 列显示但为空）。
-4. 核对/补全：料号必填；出现分段封装框时，把没识别出的那几段填上（比如封装族、焊盘间距）。
-5. 缺料号或缺关键封装段时，「确认写入表格」是灰的，提示缺哪一项。
-6. 点「确认写入表格」→ 写入表格第一个预格式化的空行。
+2. 选**你自己的**原理图库 `.SchLib` 和 PCB 库 `.PcbLib`（G 列 / I 列写的就是库文件名，插件默认空、不预设任何库名）。
+3. 粘贴链接，一行一条。
+4. 点「解析」。每条会展开成一张卡片：18 列按 A→R 顺序全部列出（料号 B 列显示但为空）。
+5. 核对/补全：料号必填；出现分段封装框时，把没识别出的那几段填上（比如封装族、焊盘间距）。
+6. 缺料号、缺库文件或缺关键封装段时，「确认写入表格」是灰的，提示缺哪一项。
+7. 点「确认写入表格」→ 写入表格第一个预格式化的空行。
 
 也可以在对话里直接发链接给助手，用 `material_assistant` 工具批量预览 / 写入（`action: preview | append | undo | read | rules | target`）。
 
@@ -78,7 +79,7 @@ Temperature | Price | 厂商 | 型号 | 其他字段 | 添加日期
 | 命名规范、各列写法、Description 模板 | `data/naming-rules.md`（助手工具会先读它） |
 | 各类型的分段封装规则 | `scripts/xlsx_io.py` 的 `fp_fields()` |
 | Description 生成逻辑 | `scripts/xlsx_io.py` 的 `build_description()` |
-| 原理图库 / PCB 库文件名 | `scripts/xlsx_io.py` 里的 `CSY_SCH.SchLib`、`CSY_PCB.PcbLib` |
+| 原理图库 / PCB 库文件名 | 不用改代码：面板里选你自己的 `.SchLib` / `.PcbLib`（存在本机 `state.json`） |
 | 默认目标表格、工作表、Python 路径 | `cordis.patch.yml` 的 `config`，或直接在面板里设（面板优先） |
 
 ## 已知限制

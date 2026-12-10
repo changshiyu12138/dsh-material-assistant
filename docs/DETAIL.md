@@ -4,10 +4,11 @@ Adds a **物料助手** entry to the left sidebar and a `material_assistant` age
 
 ## What it does
 
-1. In the sidebar panel, paste one or more SZLCSC (`item.szlcsc.com`) product links (one per line) and copy the send template.
-2. Send it in the chat to the assistant.
-3. The assistant parses each link into a full row — 物料类型 / Part Type / value / Description / Library Ref / Footprint Ref / Manufacturer / Datasheet / Price / 型号 — following the PCB footprint naming spec and the schematic symbol naming sheet. The 料号 (Part Number) column is intentionally left blank.
-4. It shows a **preview** first; only after you confirm does it append the row(s) to `New Material` in the workbook you picked in the panel.
+1. Pick the target workbook in the panel, then pick your own schematic library (`.SchLib`) and PCB library (`.PcbLib`) — both default to empty and no library name is hardcoded.
+2. In the sidebar panel, paste one or more SZLCSC (`item.szlcsc.com`) product links (one per line) and copy the send template.
+3. Send it in the chat to the assistant.
+4. The assistant parses each link into a full row — 物料类型 / Part Type / value / Description / Library Ref / Footprint Ref / Manufacturer / Datasheet / Price / 型号 — following the PCB footprint naming spec and the schematic symbol naming sheet. The 料号 (Part Number) column is intentionally left blank.
+5. It shows a **preview** first; only after you confirm does it append the row(s) to `New Material` in the workbook you picked in the panel.
 
 ## How it writes
 

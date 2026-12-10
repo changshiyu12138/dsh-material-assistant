@@ -198,7 +198,10 @@ def read_workbook(path, sheet_name):
             "maxUsedRow": max_used, "sheetName": sheet_name}
 
 
-def normalize_rows(raw_rows):
+def normalize_rows(raw_rows, lib_path="", fp_path=""):
+    """lib_path / fp_path: 用户在本机选的原理图库与 PCB 库文件名（默认空，必须自己选）。"""
+    lib_path = str(lib_path or "").strip()
+    fp_path = str(fp_path or "").strip()
     clean, errors = [], []
     for idx, row in enumerate(raw_rows):
         c = {}
@@ -214,16 +217,21 @@ def normalize_rows(raw_rows):
             c["date"] = datetime.date.today().strftime("%Y.%m.%d")
         if c.get("datasheet"):
             c["datasheet"] = clean_url(c["datasheet"])
+        # 库文件名不写死：行里有就用行的，否则用用户当前选的；都没选就报错。
         if not c.get("libraryPath"):
-            c["libraryPath"] = "CSY_SCH.SchLib"
+            c["libraryPath"] = lib_path
         if not c.get("footprintPath"):
-            c["footprintPath"] = "CSY_PCB.PcbLib"
+            c["footprintPath"] = fp_path
         if not c.get("type"):
             errors.append({"index": idx, "error": "缺少 物料类型(A)"})
         if not c.get("partType"):
             errors.append({"index": idx, "error": "缺少 Part Type(C)"})
         if not c.get("partNumber"):
             errors.append({"index": idx, "error": "缺少 料号(B)：必须手填后才能写入"})
+        if not c.get("libraryPath"):
+            errors.append({"index": idx, "error": "缺少 原理图库(Library Pash)：先在面板里选你的 .SchLib"})
+        if not c.get("footprintPath"):
+            errors.append({"index": idx, "error": "缺少 PCB 库(Footprint Path)：先在面板里选你的 .PcbLib"})
         clean.append(c)
     return clean, errors
 
@@ -994,7 +1002,8 @@ def build_description(typ, category, part_type, value, mpn, params, pkg):
     return j([cat, mpn or value, pkg])
 
 
-def generate_row(url, html):
+def generate_row(url, html, lib_path="", fp_path=""):
+    """lib_path / fp_path 由调用方传入（用户本机选的库文件），这里不写死任何库名。"""
     category = _jfield(html, 'category') or _param(html, '商品目录') or ''
     mpn = _jfield(html, 'mpn') or _param(html, '商品型号')
     sku = _jfield(html, 'sku') or _param(html, '商品编号')
@@ -1061,8 +1070,8 @@ def generate_row(url, html):
 
     row = {
         'type': typ, 'partType': part_type, 'value': value, 'description': description,
-        'libraryRef': library_ref, 'libraryPath': 'CSY_SCH.SchLib',
-        'footprintRef': footprint, 'footprintPath': 'CSY_PCB.PcbLib', 'fpParts': fp_parts,
+        'libraryRef': library_ref, 'libraryPath': str(lib_path or '').strip(),
+        'footprintRef': footprint, 'footprintPath': str(fp_path or '').strip(), 'fpParts': fp_parts,
         'manufacturer': brand, 'datasheet': clean_url(url), 'temperature': params.get('工作温度'),
         'price': price, 'model': mpn, 'date': datetime.date.today().strftime('%Y.%m.%d'),
     }
@@ -1078,6 +1087,9 @@ def main():
     path = cmd.get("targetPath", "")
     sheet = cmd.get("sheetName", "New Material")
     data_dir = cmd.get("dataDir") or os.path.join(os.path.expanduser("~"), ".dsh", "material-assistant")
+    # 用户本机选的库文件（原理图库 / PCB 库），任何库名都不写死。
+    lib_path = str(cmd.get("libPath") or "").strip()
+    fp_path = str(cmd.get("fpPath") or "").strip()
 
     if op == "list":
         print(json.dumps({"ok": True, **list_workbooks(cmd.get("dir") or os.path.dirname(path), cmd.get("recursive", False))}, ensure_ascii=False))
@@ -1100,7 +1112,7 @@ def main():
         url = cmd.get("url")
         try:
             html_doc = _fetch_html(url)
-            row, rawinfo, warnings = generate_row(url, html_doc)
+            row, rawinfo, warnings = generate_row(url, html_doc, lib_path, fp_path)
             print(json.dumps({"ok": True, "url": url, "row": row, "raw": rawinfo, "warnings": warnings}, ensure_ascii=False))
         except Exception as e:
             print(json.dumps({"ok": False, "url": url, "error": str(e)}, ensure_ascii=False))
@@ -1118,7 +1130,7 @@ def main():
         print(json.dumps({"ok": True, **read_workbook(path, sheet)}, ensure_ascii=False))
     elif op == "preview":
         info = read_workbook(path, sheet)
-        clean, errors = normalize_rows(cmd.get("rows", []))
+        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path)
         dups = duplicate_report(info["rows"], clean)
         start = info["firstEmptyRow"]
         for i in range(len(clean)):
@@ -1126,7 +1138,7 @@ def main():
         print(json.dumps({"ok": True, "rows": clean, "errors": errors, "duplicates": dups,
                           "startRow": start}, ensure_ascii=False))
     elif op == "append":
-        clean, errors = normalize_rows(cmd.get("rows", []))
+        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path)
         if errors:
             print(json.dumps({"ok": False, "error": "数据不完整", "errors": errors}, ensure_ascii=False))
             return

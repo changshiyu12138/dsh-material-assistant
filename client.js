@@ -175,6 +175,8 @@ window.__ModuleLoader__.load({
       .ma-sub{color:var(--dsw-alias-label-tertiary,#8a8f99);margin:2px 0 14px}
       .ma-sec{margin:16px 0 8px;font-weight:600;display:flex;align-items:center;gap:8px;color:var(--dsw-alias-label-primary,inherit)}
       .ma-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+      .ma-row-lib{margin-top:8px}
+      .ma-ftag{font-size:12px;color:var(--dsw-alias-label-tertiary,#8a8f99);flex:0 0 auto;min-width:56px}
       .ma-inp{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);padding:7px 9px;font-family:var(--ds-font-family-code,ui-monospace,Menlo,Consolas,monospace);font-size:12px;color:var(--dsw-alias-label-primary,#1f2329);background:var(--dsw-alias-bg-l2,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,transparent)));outline:none}
       .ma-inp::placeholder{color:var(--dsw-alias-label-caption,#9aa0a8);opacity:1}
       .ma-inp:focus{border-color:var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#4176e6))}
@@ -293,6 +295,9 @@ window.__ModuleLoader__.load({
       const [target, setTarget] = React.useState(DEFAULT_TARGET)
       const [sheet, setSheet] = React.useState('New Material')
       const [sheets, setSheets] = React.useState([])
+      // 库文件名：默认空，由用户选自己的 .SchLib / .PcbLib（每个人库名不同，不写死）
+      const [libPath, setLibPath] = React.useState('')
+      const [fpPath, setFpPath] = React.useState('')
       const [text, setText] = React.useState(loadText)
       const [items, setItems] = React.useState(loadItems)
       const [savedAt, setSavedAt] = React.useState(loadSavedAt)
@@ -300,6 +305,8 @@ window.__ModuleLoader__.load({
       const [msg, setMsg] = React.useState('')
       const [msgKind, setMsgKind] = React.useState('')
       const fileRef = React.useRef(null)
+      const libRef = React.useRef(null)
+      const fpRef = React.useRef(null)
 
       const say = (m, kind) => { setMsg(m); setMsgKind(kind || '') }
 
@@ -322,6 +329,8 @@ window.__ModuleLoader__.load({
           setTarget(s.targetPath || DEFAULT_TARGET)
           setSheet(s.sheetName || 'New Material')
           setSheets(s.sheets || [])
+          setLibPath(s.libraryPath || '')
+          setFpPath(s.footprintPath || '')
         }).catch(() => {})
         return () => { alive = false }
       }, [])
@@ -349,6 +358,27 @@ window.__ModuleLoader__.load({
         else say('设定失败：' + (res && res.error || ''), 'err')
       }
 
+      // 库文件名只取文件名（表格 G/I 列写的就是库文件名，不是路径）
+      const baseName = (p) => String(p || '').split(/[\\/]/).pop() || ''
+      const saveLibs = async (lib, fp) => {
+        const res = await api('/api/material-assistant/libs', { libraryPath: lib, footprintPath: fp })
+        if (res && res.ok) {
+          setLibPath(res.libraryPath || '')
+          setFpPath(res.footprintPath || '')
+          // 已经解析出来的行也同步过去，免得预览里 G/I 列还是空的
+          setItems(prev => prev.map(x => ({ ...x, row: { ...x.row, libraryPath: res.libraryPath || '', footprintPath: res.footprintPath || '' } })))
+        } else say('保存库文件名失败：' + (res && res.error || ''), 'err')
+      }
+      const pickLib = async (e, which) => {
+        const f = e.target.files && e.target.files[0]
+        if (!f) return
+        let p = f.path
+        if (!p && window.webUtils && window.webUtils.getPathForFile) { try { p = window.webUtils.getPathForFile(f) } catch {} }
+        const name = baseName(p || f.name)
+        if (!name) return
+        if (which === 'sch') { setLibPath(name); await saveLibs(name, fpPath) } else { setFpPath(name); await saveLibs(libPath, name) }
+      }
+
       const doParse = async () => {
         const urls = text.split(/\s+/).map(s => s.trim()).filter(Boolean)
         if (!urls.length) { say('请先粘贴至少一个链接', 'err'); return }
@@ -367,7 +397,11 @@ window.__ModuleLoader__.load({
 
       const doWrite = async () => {
         const picked = items.filter(x => x.ok && x.include)
-        const rows = picked.map(x => x.row)
+        const rows = picked.map(x => ({
+          ...x.row,
+          libraryPath: String(x.row.libraryPath || '').trim() || libPath,
+          footprintPath: String(x.row.footprintPath || '').trim() || fpPath,
+        }))
         if (!rows.length) { say('没有可写入的行', 'err'); return }
         const noPn = picked.filter(x => !String(x.row.partNumber || '').trim())
         if (noPn.length) {
@@ -406,6 +440,8 @@ window.__ModuleLoader__.load({
         const picked = items.filter(x => x.ok && x.include)
         if (!picked.length) return ['勾选要写入的行']
         const out = []
+        if (!String(libPath || '').trim()) out.push('原理图库(.SchLib)')
+        if (!String(fpPath || '').trim()) out.push('PCB 库(.PcbLib)')
         picked.forEach((x, idx) => {
           const tag = picked.length > 1 ? ('第' + (idx + 1) + '条 ') : ''
           if (!String(x.row.partNumber || '').trim()) out.push(tag + '料号')
@@ -440,7 +476,25 @@ window.__ModuleLoader__.load({
           h('button', { className: 'ma-btn', onClick: applyTarget, disabled: busy === 'target' }, '设为当前表格'),
           h('input', { type: 'file', accept: '.xlsx,.xlsm', ref: fileRef, style: { display: 'none' }, onChange: onPick })
         ),
-        h('div', { className: 'ma-hint' }, '当前写入目标：' + target + ' · ' + sheet),
+        h('div', { className: 'ma-hint' }, '当前写入目标：' + (target || '(未选)') + ' · ' + sheet),
+
+        h('div', { className: 'ma-row ma-row-lib' },
+          h('span', { className: 'ma-ftag' }, '原理图库'),
+          h('input', { className: 'ma-inp grow', value: libPath, spellCheck: false,
+            placeholder: '如 MYLIB_SCH.SchLib',
+            onChange: e => setLibPath(e.target.value), onBlur: () => saveLibs(libPath, fpPath) }),
+          h('button', { className: 'ma-btn', onClick: () => libRef.current && libRef.current.click() }, '选择…'),
+          h('input', { type: 'file', accept: '.SchLib,.schlib', ref: libRef, style: { display: 'none' }, onChange: e => pickLib(e, 'sch') })
+        ),
+        h('div', { className: 'ma-row ma-row-lib' },
+          h('span', { className: 'ma-ftag' }, 'PCB 库'),
+          h('input', { className: 'ma-inp grow', value: fpPath, spellCheck: false,
+            placeholder: '如 MYLIB_PCB.PcbLib',
+            onChange: e => setFpPath(e.target.value), onBlur: () => saveLibs(libPath, fpPath) }),
+          h('button', { className: 'ma-btn', onClick: () => fpRef.current && fpRef.current.click() }, '选择…'),
+          h('input', { type: 'file', accept: '.PcbLib,.pcblib', ref: fpRef, style: { display: 'none' }, onChange: e => pickLib(e, 'pcb') })
+        ),
+        h('div', { className: 'ma-hint' }, '只取文件名本身（不带文件夹），存本机。它写进 G 列 Library Pash / I 列 Footprint Path，两个都选好才能写入。'),
 
         h('div', { className: 'ma-sec' }, '② 粘贴商品链接'),
         h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',

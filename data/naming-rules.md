@@ -13,9 +13,9 @@
 | D | value | 数值/规格摘要，如 `0Ω  5%`、`10Ω  5%`、`2.49K 1%`、`4.7uH 1.4A`、`22uf/10V`、`100Ω@100MHz-2A`。 |
 | E | Description | 由"类型-数值-容差-封装"组成，用 `-` 连接，如 `贴片电阻-0Ω-5%-0402`、`功率电感-4.7uH-1.4A-20%-L1008`、`贴片电容-22uf-10V-±20%-0603-X5R`。 |
 | F | Library Ref | 原理图符号名（见第四节约定）。 |
-| G | Library Pash | 原理图库文件名，**由用户在面板里自己选**（插件不写死任何库名）。 |
+| G | Library Pash | 原理图库，按表格名前缀自动出：`缩写_SCH.SchLib`（如 `CSY_DBLib1.xlsx` → `CSY_SCH.SchLib`）。 |
 | H | Footprint Ref | PCB 封装名，按《PCB封装命名规范》（见第三节）。 |
-| I | Footprint Path | PCB 库文件名，**由用户在面板里自己选**（插件不写死任何库名）。 |
+| I | Footprint Path | PCB 库，按表格名前缀自动出：`缩写_PCB.PcbLib`（如 `CSY_DBLib1.xlsx` → `CSY_PCB.PcbLib`）。 |
 | J | Manufacturer Part Number | 留空（该表习惯把厂家料号写到 P 列"型号"）。 |
 | K | Manufacturer | 厂商英文名(中文)，如 `YAGEO(国巨)`、`muRata(村田)`、`TI(德州仪器)`。 |
 | L | Datasheet | 商品/规格链接（立创商城 item 链接）。 |

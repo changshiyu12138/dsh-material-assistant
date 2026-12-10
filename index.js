@@ -82,16 +82,13 @@ async function doList(cfg, dir) {
 }
 async function doGetTarget(cfg) {
   const s = await runPy(cfg, { op: 'sheets', targetPath: cfg.targetPath, dataDir: cfg.dataDir })
+  // 库文件名不是让用户选的：按表格名前缀推（CSY_DBLib1.xlsx -> CSY_SCH.SchLib / CSY_PCB.PcbLib）
+  const ln = await runPy(cfg, { op: 'libnames', targetPath: cfg.targetPath, dataDir: cfg.dataDir })
   return {
     ok: true, targetPath: cfg.targetPath, sheetName: cfg.sheetName, sheets: s.ok ? s.sheets : [],
-    libraryPath: cfg.libraryPath, footprintPath: cfg.footprintPath,
+    libraryPath: (ln && ln.libraryPath) || '', footprintPath: (ln && ln.footprintPath) || '',
+    libNote: (ln && ln.note) || '',
   }
-}
-async function doSetLibs(cfg, libraryPath, footprintPath) {
-  const lib = String(libraryPath || '').trim()
-  const fp = String(footprintPath || '').trim()
-  writeState(cfg.dataDir, { libraryPath: lib, footprintPath: fp })
-  return { ok: true, libraryPath: lib, footprintPath: fp, saved: true }
 }
 async function doSetTarget(cfg, targetPath, sheetName) {
   const s = await runPy(cfg, { op: 'sheets', targetPath, dataDir: cfg.dataDir })
@@ -143,8 +140,8 @@ const ROW_FIELDS = [
 const DESCRIPTION = [
   '物料表助手：把新电子器件写入指定 Excel 的物料表（默认 New Material 表，B列"料号"留空不填）。',
   '目标表格可以改：action=list_tables 列出某文件夹下的候选表格及各自工作表；action=target 传入 targetPath(/sheetName) 设定并记住当前表格；action=target 不带参数则返回当前表格。',
-  '原理图库/PCB 库文件名由用户自己选（默认空，不写死任何库名）：action=libs 传入 libraryPath/footprintPath 设定并记住，二者都设好才能写入。',
-  '流程：先 action=target/libs 确认表格与库文件 → action=preview（rows 传 JSON 字符串）预览并查重 → 用户确认 → action=append 落盘；写错用 action=undo 撤销。',
+  '原理图库/PCB 库文件名不用传也不用问：按目标表格名的前缀自动推出（CSY_DBLib1.xlsx → CSY_SCH.SchLib / CSY_PCB.PcbLib），除非配置里显式覆盖。',
+  '流程：先 action=target 确认要写的表格（库文件名会随之推出）→ action=preview（rows 传 JSON 字符串）预览并查重 → 用户确认 → action=append 落盘；写错用 action=undo 撤销。',
   'action=rules 返回命名规范速查（物料类型/符号/封装/描述/value 规则），解析链接前先取一次。',
   'rows 为行对象数组的 JSON 字符串，字段：' + ROW_FIELDS + '。',
 ].join(' ')
@@ -157,8 +154,8 @@ const TOOL = {
     properties: {
       action: {
         type: 'string',
-        enum: ['rules', 'target', 'libs', 'list_tables', 'parse_link', 'read', 'preview', 'append', 'undo'],
-        description: 'rules=规范速查; target=查看/设定当前表格; libs=设定/查看原理图库与PCB库文件名; list_tables=列出候选表格; parse_link=抓取解析商品链接; read=读取现有行; preview=预览并查重; append=写入; undo=撤销行',
+        enum: ['rules', 'target', 'list_tables', 'parse_link', 'read', 'preview', 'append', 'undo'],
+        description: 'rules=规范速查; target=查看/设定当前表格; list_tables=列出候选表格; parse_link=抓取解析商品链接; read=读取现有行; preview=预览并查重; append=写入; undo=撤销行',
       },
       url: { type: 'string', description: 'parse_link 要解析的商品链接（立创商城 item 链接）。' },
       rows: {
@@ -172,8 +169,8 @@ const TOOL = {
       targetPath: { type: 'string', description: '要写入的表格绝对路径（.xlsx）。target 动作用于设定；其它动作可临时覆盖。' },
       sheetName: { type: 'string', description: '工作表名；target 设定表格时可一并指定，缺省优先 New Material，否则用第一个工作表。' },
       dir: { type: 'string', description: 'list_tables 要扫描的文件夹；缺省为当前表格所在文件夹。' },
-      libraryPath: { type: 'string', description: '原理图库文件名（G列 Library Pash），如 MYLIB_SCH.SchLib。libs 动作用于设定；用户没选过就不要猜。' },
-      footprintPath: { type: 'string', description: 'PCB 库文件名（I列 Footprint Path），如 MYLIB_PCB.PcbLib。libs 动作用于设定。' },
+      libraryPath: { type: 'string', description: '一般不用传：原理图库文件名（G列）由表格名前缀自动推出。仅在表格名不带 字母_ 前缀时用来显式覆盖，如 MYLIB_SCH.SchLib。' },
+      footprintPath: { type: 'string', description: '一般不用传：PCB 库文件名（I列）由表格名前缀自动推出；仅在需要显式覆盖时传，如 MYLIB_PCB.PcbLib。' },
     },
     required: ['action'],
     additionalProperties: false,
@@ -199,18 +196,7 @@ const TOOL = {
     if (action === 'rules') {
       let rules = ''
       try { rules = readFileSync(RULES_PATH, 'utf8') } catch { rules = '(rules file missing)' }
-      return JSON.stringify({ ok: true, targetPath: cfg.targetPath, sheetName: cfg.sheetName, libraryPath: cfg.libraryPath, footprintPath: cfg.footprintPath, rules })
-    }
-
-    if (action === 'libs') {
-      const hasLib = args && (args.libraryPath !== undefined || args.footprintPath !== undefined)
-      if (hasLib) {
-        const res = await doSetLibs(cfg, args.libraryPath !== undefined ? args.libraryPath : cfg.libraryPath,
-          args.footprintPath !== undefined ? args.footprintPath : cfg.footprintPath)
-        return JSON.stringify(res)
-      }
-      return JSON.stringify({ ok: true, libraryPath: cfg.libraryPath, footprintPath: cfg.footprintPath,
-        hint: '两者都设定后才能写入；用户没给过库文件名就不要猜。' })
+      return JSON.stringify({ ok: true, targetPath: cfg.targetPath, sheetName: cfg.sheetName, rules })
     }
 
     if (action === 'list_tables') {
@@ -290,10 +276,7 @@ export function apply(ctx, config) {
           const body = await readJson(req)
           return jsonResponse(await doSetTarget(resolveConfig(TOOL_CONFIG), body.targetPath, body.sheetName))
         }),
-        reg('/api/material-assistant/libs', ['POST'], async (req) => {
-          const body = await readJson(req)
-          return jsonResponse(await doSetLibs(resolveConfig(TOOL_CONFIG), body.libraryPath, body.footprintPath))
-        }),
+        reg('/api/material-assistant/libs', ['POST'], async () => jsonResponse(await doGetTarget(resolveConfig(TOOL_CONFIG)))),
         reg('/api/material-assistant/parse', ['POST'], async (req) => {
           const body = await readJson(req)
           const urls = Array.isArray(body.urls) ? body.urls : (body.url ? [body.url] : [])

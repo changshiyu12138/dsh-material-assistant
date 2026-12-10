@@ -198,10 +198,29 @@ def read_workbook(path, sheet_name):
             "maxUsedRow": max_used, "sheetName": sheet_name}
 
 
-def normalize_rows(raw_rows, lib_path="", fp_path=""):
-    """lib_path / fp_path: 用户在本机选的原理图库与 PCB 库文件名（默认空，必须自己选）。"""
-    lib_path = str(lib_path or "").strip()
-    fp_path = str(fp_path or "").strip()
+def derive_lib_names(target_path, lib_override="", fp_override=""):
+    """库文件名 = 人名缩写 + _SCH / _PCB，缩写取表格文件名 `_` 前的字母。
+
+    CSY_DBLib1.xlsx -> CSY_SCH.SchLib / CSY_PCB.PcbLib
+    AD_DBLib.xlsx   -> AD_SCH.SchLib  / AD_PCB.PcbLib
+    显式给的 lib_override / fp_override 优先（配置项，一般用不到）。
+    """
+    lib = str(lib_override or "").strip()
+    fp = str(fp_override or "").strip()
+    if lib and fp:
+        return lib, fp, ""
+    stem = os.path.splitext(os.path.basename(str(target_path or "")))[0]
+    head = stem.split("_")[0] if "_" in stem else ""
+    prefix = head.upper()
+    if not re.fullmatch(r"[A-Z]{2,8}", prefix or ""):
+        return lib, fp, ("无法从表格文件名推出库名前缀（人名缩写）：“%s” 里没有 字母_ 这样的开头；"
+                         "请在插件配置里填 libraryPath / footprintPath" % (os.path.basename(str(target_path or "")) or "(未选表格)"))
+    return (lib or prefix + "_SCH.SchLib"), (fp or prefix + "_PCB.PcbLib"), ""
+
+
+def normalize_rows(raw_rows, lib_path="", fp_path="", target_path=""):
+    """库文件名按表格名前缀自动推出（也可由参数覆盖），不再要求用户选库文件。"""
+    lib_path, fp_path, lib_note = derive_lib_names(target_path, lib_path, fp_path)
     clean, errors = [], []
     for idx, row in enumerate(raw_rows):
         c = {}
@@ -229,9 +248,9 @@ def normalize_rows(raw_rows, lib_path="", fp_path=""):
         if not c.get("partNumber"):
             errors.append({"index": idx, "error": "缺少 料号(B)：必须手填后才能写入"})
         if not c.get("libraryPath"):
-            errors.append({"index": idx, "error": "缺少 原理图库(Library Pash)：先在面板里选你的 .SchLib"})
+            errors.append({"index": idx, "error": "缺少 原理图库(Library Pash)" + ("：" + lib_note if lib_note else "：先选目标表格")})
         if not c.get("footprintPath"):
-            errors.append({"index": idx, "error": "缺少 PCB 库(Footprint Path)：先在面板里选你的 .PcbLib"})
+            errors.append({"index": idx, "error": "缺少 PCB 库(Footprint Path)" + ("：" + lib_note if lib_note else "：先选目标表格")})
         clean.append(c)
     return clean, errors
 
@@ -1002,8 +1021,9 @@ def build_description(typ, category, part_type, value, mpn, params, pkg):
     return j([cat, mpn or value, pkg])
 
 
-def generate_row(url, html, lib_path="", fp_path=""):
-    """lib_path / fp_path 由调用方传入（用户本机选的库文件），这里不写死任何库名。"""
+def generate_row(url, html, target_path="", lib_path="", fp_path=""):
+    """库文件名按目标表格名前缀自动推出（CSY_DBLib1.xlsx -> CSY_SCH.SchLib / CSY_PCB.PcbLib），不写死任何库名。"""
+    lib_path, fp_path, _lib_note = derive_lib_names(target_path, lib_path, fp_path)
     category = _jfield(html, 'category') or _param(html, '商品目录') or ''
     mpn = _jfield(html, 'mpn') or _param(html, '商品型号')
     sku = _jfield(html, 'sku') or _param(html, '商品编号')
@@ -1112,7 +1132,7 @@ def main():
         url = cmd.get("url")
         try:
             html_doc = _fetch_html(url)
-            row, rawinfo, warnings = generate_row(url, html_doc, lib_path, fp_path)
+            row, rawinfo, warnings = generate_row(url, html_doc, path, lib_path, fp_path)
             print(json.dumps({"ok": True, "url": url, "row": row, "raw": rawinfo, "warnings": warnings}, ensure_ascii=False))
         except Exception as e:
             print(json.dumps({"ok": False, "url": url, "error": str(e)}, ensure_ascii=False))
@@ -1120,6 +1140,11 @@ def main():
 
     if op == "classify":
         print(json.dumps(classify_type(cmd), ensure_ascii=False))
+        return
+
+    if op == "libnames":
+        lib, fp, note = derive_lib_names(path, lib_path, fp_path)
+        print(json.dumps({"ok": True, "libraryPath": lib, "footprintPath": fp, "note": note}, ensure_ascii=False))
         return
 
     if not os.path.isfile(path):
@@ -1130,7 +1155,7 @@ def main():
         print(json.dumps({"ok": True, **read_workbook(path, sheet)}, ensure_ascii=False))
     elif op == "preview":
         info = read_workbook(path, sheet)
-        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path)
+        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path, path)
         dups = duplicate_report(info["rows"], clean)
         start = info["firstEmptyRow"]
         for i in range(len(clean)):
@@ -1138,7 +1163,7 @@ def main():
         print(json.dumps({"ok": True, "rows": clean, "errors": errors, "duplicates": dups,
                           "startRow": start}, ensure_ascii=False))
     elif op == "append":
-        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path)
+        clean, errors = normalize_rows(cmd.get("rows", []), lib_path, fp_path, path)
         if errors:
             print(json.dumps({"ok": False, "error": "数据不完整", "errors": errors}, ensure_ascii=False))
             return

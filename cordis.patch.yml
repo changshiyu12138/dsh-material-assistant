@@ -5,7 +5,8 @@
         # 留空即可：目标表格用面板里的「选择文件…」设定，设定后会记在本机 state.json 里。
         targetPath: ''
         sheetName: 'New Material'
-        # 原理图库 / PCB 库文件名：每个人自己的库不同，默认空，面板里选一次即可。
+        # 原理图库 / PCB 库文件名不用填：按表格文件名 `_` 前的缩写自动推出
+        # （CSY_DBLib1.xlsx → CSY_SCH.SchLib / CSY_PCB.PcbLib）。只有表格名没有 字母_ 开头时才需要在这里覆盖。
         libraryPath: ''
         footprintPath: ''
         # Python 解释器留空则自动用 DSH 自带运行时里的 python；需要指定时再填绝对路径。

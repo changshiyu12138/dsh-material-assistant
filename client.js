@@ -230,7 +230,17 @@ window.__ModuleLoader__.load({
       .ma-hint.ok{color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 70%,var(--dsw-alias-label-primary,#1f2329))}
       .ma-card{border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-md,10px);padding:10px 12px;margin-top:10px;background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-layer-1))}
       .ma-card-h{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12px;color:var(--dsw-alias-label-tertiary,#8a8f99);margin-bottom:6px}
-      .ma-grid{display:grid;grid-template-columns:130px 1fr;gap:6px 8px;align-items:center}
+      .ma-grid{display:flex;flex-direction:column;gap:6px}
+      .ma-frow{display:grid;grid-template-columns:104px minmax(0,1fr) 104px minmax(0,1fr);gap:6px 8px;align-items:center}
+      .ma-frow.wide{grid-template-columns:104px minmax(0,1fr)}
+      .ma-frow .ma-inp{width:100%;min-width:0}
+      /* 卡片够宽才双列；窄侧栏自动退回单列（卡片是容器，跟面板宽度走） */
+      .ma-card{container-type:inline-size}
+      @container (max-width:560px){
+        .ma-frow,.ma-frow.wide{grid-template-columns:100px minmax(0,1fr)}
+      }
+      .ma-pvgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:10px;align-items:start}
+      .ma-pvgrid .ma-card{margin-top:0}
       .ma-lab{font-size:12px;color:var(--dsw-alias-label-secondary,#4b5563);text-align:right}
       .ma-warn{color:color-mix(in srgb,var(--dsw-alias-state-warn-label,#dd8629) 72%,var(--dsw-alias-label-primary,#1f2329));font-size:11.5px;margin-top:6px}
       .ma-link{color:var(--dsw-alias-link,#4176e6);text-decoration:none;word-break:break-all}
@@ -510,6 +520,8 @@ window.__ModuleLoader__.load({
           const done = new Set(picked)
           setItems(prev => prev.filter(x => !done.has(x)))
           setText('')
+          // 写入后重新读一遍表格，② 区的列表立刻能看到新行
+          loadRowsFor(tp, sh)
         } else say('写入失败：' + (res && (res.error || (res.errors && JSON.stringify(res.errors))) || ''), 'err')
       }
 
@@ -626,6 +638,7 @@ window.__ModuleLoader__.load({
 
         items.length > 0 && h('div', { id: 'ma-preview' },
           h('div', { className: 'ma-sec' }, '④ 核对预览（可修改）'),
+          h('div', { className: 'ma-pvgrid' },
           items.map((it, i) => h('div', { key: i, className: 'ma-card' + (it.kind === 'edit' ? ' ma-card-edit' : '') },
             h('div', { className: 'ma-card-h' },
               it.kind === 'edit'
@@ -638,39 +651,56 @@ window.__ModuleLoader__.load({
             ),
             it.error ? h('div', { className: 'ma-warn' }, '解析失败：' + it.error) :
               h('div', { className: 'ma-grid' }, (function () {
-                const cells = []
-                COLS_ALL.forEach(function (c) {
+                // 一格里放一个字段；宽字段（Description / Datasheet / 分段封装）独占一整行，
+                // 其余两两成对，宽屏时就是双列，窄侧栏自动退回单列。
+                const isWide = (c) => c[1] === 'description' || c[1] === 'datasheet' ||
+                  (c[1] === 'footprintRef' && it.row.fpParts && Array.isArray(it.row.fpParts.fields))
+                const fieldNode = (c) => {
                   const col = c[0], key = c[1], label = c[2], kind = c[3]
-                  cells.push(h('div', { className: 'ma-lab', key: 'l-' + col }, label))
+                  const holder = (node) => h(React.Fragment, { key: 'p-' + col },
+                    h('div', { className: 'ma-lab' }, label), node)
                   if (kind === 'select') {
-                    cells.push(h(MaSelect, {
-                      key: 'f-' + col, value: it.row[key] || '', placeholder: '(未定)',
+                    return holder(h(MaSelect, {
+                      value: it.row[key] || '', placeholder: '(未定)',
                       options: [{ value: '', label: '(未定)' }].concat(TYPES.map(t => ({ value: t, label: t }))),
                       onChange: v => setField(i, key, v),
                     }))
-                  } else if (key === 'partNumber') {
-                    cells.push(h('input', {
-                      key: 'f-' + col, className: 'ma-inp' + (String(it.row[key] || '').trim() ? '' : ' ma-req'),
+                  }
+                  if (key === 'partNumber') {
+                    return holder(h('input', {
+                      className: 'ma-inp' + (String(it.row[key] || '').trim() ? '' : ' ma-req'),
                       value: it.row[key] == null ? '' : String(it.row[key]),
                       placeholder: '必填：手工填写料号',
                       title: '料号必填，未填写不能写入',
                       onChange: e => setField(i, key, e.target.value),
                     }))
-                  } else if (key === 'footprintRef' && it.row.fpParts && Array.isArray(it.row.fpParts.fields)) {
-                    cells.push(h(FpBuilder, {
-                      key: 'f-' + col, parts: it.row.fpParts,
+                  }
+                  if (key === 'footprintRef' && it.row.fpParts && Array.isArray(it.row.fpParts.fields)) {
+                    return holder(h(FpBuilder, {
+                      parts: it.row.fpParts,
                       onChange: np => setItems(prev => prev.map((x, idx) => idx === i
                         ? { ...x, row: { ...x.row, fpParts: np, footprintRef: assembleFp(np) } } : x)),
                     }))
-                  } else {
-                    cells.push(h('input', { key: 'f-' + col, className: 'ma-inp',
-                      value: it.row[key] == null ? '' : String(it.row[key]), onChange: e => setField(i, key, e.target.value) }))
                   }
-                })
-                return cells
+                  return holder(h('input', {
+                    className: 'ma-inp',
+                    value: it.row[key] == null ? '' : String(it.row[key]), onChange: e => setField(i, key, e.target.value),
+                  }))
+                }
+                const rows = []
+                for (let k = 0; k < COLS_ALL.length; k++) {
+                  const c = COLS_ALL[k]
+                  const nxt = COLS_ALL[k + 1]
+                  if (!isWide(c) && nxt && !isWide(nxt)) { rows.push([c, nxt]); k++ } else rows.push([c])
+                }
+                return rows.map((row, ri) => h('div', {
+                  key: 'r' + ri,
+                  // 只有真正的宽字段独占整行；落单的普通字段占左半边，不撑成一条长条
+                  className: 'ma-frow' + (row.length === 1 && isWide(row[0]) ? ' wide' : ''),
+                }, row.map(fieldNode)))
               })()),
             it.warnings && it.warnings.length > 0 && h('div', { className: 'ma-warn' }, '提示：' + it.warnings.join('；'))
-          )),
+          ))),
           h('div', { className: 'ma-btns' },
             editItems.length > 0 && h('button', { className: 'ma-btn primary', onClick: doSaveEdits, disabled: busy === 'edit' || missingEdit.length > 0 },
               busy === 'edit' ? '保存中…' : ('保存修改（' + editItems.length + ' 行）')),

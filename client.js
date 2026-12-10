@@ -198,6 +198,17 @@ window.__ModuleLoader__.load({
       .ma-fp .ma-part::placeholder{color:var(--dsw-alias-label-caption,#c3c8cf);font-size:11px;opacity:1}
       .ma-fp .ma-final{width:100%;box-sizing:border-box;min-width:110px;background:var(--dsw-alias-button-ghost-active-fill,var(--dsw-alias-bg-layer-2));font-weight:600}
       .ma-op{margin-top:15px;color:var(--dsw-alias-label-tertiary,#8a8f99);font-weight:700;padding:0 1px}
+      .ma-list{margin-top:8px;max-height:230px;overflow:auto;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-layer-1))}
+      .ma-list .ma-hint{margin:8px 10px}
+      .ma-lrow{display:grid;grid-template-columns:38px 92px 1fr;gap:2px 8px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));background:transparent;color:var(--dsw-alias-label-primary,#1f2329);padding:6px 9px;cursor:pointer;font:inherit;font-size:12px}
+      .ma-lrow:last-child{border-bottom:0}
+      .ma-lrow:hover{background:var(--dsw-alias-interactive-bg-hover,rgba(127,127,127,.1))}
+      .ma-lno{color:var(--dsw-alias-label-caption,#9aa0a8);font-family:var(--ds-font-family-code,monospace);font-size:11px}
+      .ma-ltype{color:var(--dsw-alias-label-tertiary,#8a8f99);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ma-lmain{font-weight:550;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .ma-lsub{grid-column:2 / 4;color:var(--dsw-alias-label-tertiary,#8a8f99);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+      .ma-card-edit{border-color:var(--dsw-alias-state-business-primary,#4176e6)}
+      .ma-tag-edit{color:var(--dsw-alias-state-business-primary,#4176e6);font-weight:600}
       .ma-req{border-color:var(--dsw-alias-state-error-primary,#ff7875);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ff7875) 12%,transparent)}
       .ma-ta{width:100%;box-sizing:border-box;min-height:76px;resize:vertical;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);padding:9px 11px;font-family:var(--ds-font-family-code,ui-monospace,Menlo,Consolas,monospace);font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary,#1f2329);background:var(--dsw-alias-bg-l2,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,transparent)));outline:none}
       .ma-ta::placeholder{color:var(--dsw-alias-label-caption,#9aa0a8);opacity:1}
@@ -293,6 +304,10 @@ window.__ModuleLoader__.load({
       const [target, setTarget] = React.useState(DEFAULT_TARGET)
       const [sheet, setSheet] = React.useState('New Material')
       const [sheets, setSheets] = React.useState([])
+      // 表格里已有的器件：列表 + 点一行进来改
+      const [existing, setExisting] = React.useState([])
+      const [rowsBusy, setRowsBusy] = React.useState(false)
+      const [q, setQ] = React.useState('')
       // 库文件名不选：按表格名前缀自动推出（CSY_DBLib1.xlsx -> CSY_SCH.SchLib / CSY_PCB.PcbLib）
       const [libs, setLibs] = React.useState({ libraryPath: '', footprintPath: '', note: '' })
       const [text, setText] = React.useState(loadText)
@@ -325,6 +340,7 @@ window.__ModuleLoader__.load({
           setSheet(s.sheetName || 'New Material')
           setSheets(s.sheets || [])
           setLibs({ libraryPath: s.libraryPath || '', footprintPath: s.footprintPath || '', note: s.libNote || '' })
+          loadRowsFor(s.targetPath, s.sheetName)
         }).catch(() => {})
         return () => { alive = false }
       }, [])
@@ -342,14 +358,14 @@ window.__ModuleLoader__.load({
         if (res && res.ok) {
           setTarget(res.targetPath); setSheet(res.sheetName); setSheets(res.sheets || [])
           say('已设为当前表格：' + res.sheetName, 'ok')
-          refreshLibs()
+          refreshLibs(); loadRowsFor(res.targetPath, res.sheetName)
         } else say('设定失败：' + (res && res.error || ''), 'err')
       }
       const applyTarget = async () => {
         setBusy('target')
         const res = await api('/api/material-assistant/target', { targetPath: target, sheetName: sheet })
         setBusy('')
-        if (res && res.ok) { setSheet(res.sheetName); setSheets(res.sheets || []); say('已设为当前表格', 'ok'); refreshLibs() }
+        if (res && res.ok) { setSheet(res.sheetName); setSheets(res.sheets || []); say('已设为当前表格', 'ok'); refreshLibs(); loadRowsFor(target, res.sheetName) }
         else say('设定失败：' + (res && res.error || ''), 'err')
       }
 
@@ -360,6 +376,52 @@ window.__ModuleLoader__.load({
         const next = { libraryPath: s.libraryPath || '', footprintPath: s.footprintPath || '', note: s.libNote || '' }
         setLibs(next)
         setItems(prev => prev.map(x => ({ ...x, row: { ...x.row, libraryPath: next.libraryPath, footprintPath: next.footprintPath } })))
+      }
+
+      // 读出表格里已有的行，供列表展示 / 点选编辑
+      const loadRowsFor = async (tp, sh) => {
+        const path = tp || target
+        if (!path) { setExisting([]); return }
+        setRowsBusy(true)
+        const res = await api('/api/material-assistant/read', { targetPath: path, sheetName: sh || sheet })
+        setRowsBusy(false)
+        if (res && res.ok) setExisting(res.rows || [])
+        else say('读取表格内容失败：' + (res && res.error || ''), 'err')
+      }
+
+      // 点列表里的一行 -> 在预览区打开这张卡（就地改，保存时写回原行）
+      const editRow = (r) => {
+        const row = {}
+        COLS_ALL.forEach(c => { row[c[1]] = r[c[1]] })
+        setItems(prev => [{ kind: 'edit', rowNum: r.row, url: '', ok: true, include: false, row }, ...prev.filter(x => !(x.kind === 'edit' && x.rowNum === r.row))])
+        setTimeout(() => {
+          const el = document.getElementById('ma-preview')
+          if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }, 60)
+      }
+
+      const doSaveEdits = async () => {
+        const edits = items.filter(x => x.kind === 'edit')
+        if (!edits.length) return
+        setBusy('edit'); say('保存修改中…', '')
+        const updates = edits.map(x => ({
+          row: x.rowNum,
+          // 已有行保留它自己原来的库文件名（老行可能不是当前前缀），空的才用推断值补
+          values: {
+            ...x.row,
+            libraryPath: String(x.row.libraryPath || '').trim() || libs.libraryPath,
+            footprintPath: String(x.row.footprintPath || '').trim() || libs.footprintPath,
+          },
+        }))
+        const res = await api('/api/material-assistant/update', { updates })
+        setBusy('')
+        if (res && res.ok) {
+          const rows = (res.updated || []).map(u => u.row).join(', ')
+          say('已改「' + (res.targetPath || target) + '」的第 ' + rows + ' 行。（写前已留安全副本）', 'ok')
+          const done = new Set(updates.map(u => u.row))
+          setItems(prev => prev.filter(x => !(x.kind === 'edit' && done.has(x.rowNum))))
+          loadRowsFor()
+        } else say('保存失败：' + (res && (res.error || (res.errors && JSON.stringify(res.errors))) || ''), 'err')
       }
 
       const doParse = async () => {
@@ -379,7 +441,7 @@ window.__ModuleLoader__.load({
       const toggle = (i) => setItems(prev => prev.map((it, idx) => idx === i ? { ...it, include: !it.include } : it))
 
       const doWrite = async () => {
-        const picked = items.filter(x => x.ok && x.include)
+        const picked = items.filter(x => x.kind !== 'edit' && x.ok && x.include)
         const rows = picked.map(x => ({
           ...x.row,
           // 库文件名始终跟当前表格名前缀一致（表格换过就跟着换）
@@ -418,15 +480,12 @@ window.__ModuleLoader__.load({
         say('已清除上次的解析结果与链接', 'ok')
       }
 
-      // Block writing until every selected row has 料号(B) and, for IC/SOT rows
-      // whose footprint is assembled from parts, the pad pitch.
-      const missing = (() => {
-        const picked = items.filter(x => x.ok && x.include)
-        if (!picked.length) return ['勾选要写入的行']
+      // Block writing until every row has 料号(B) and, for IC/SOT rows whose
+      // footprint is assembled from parts, the pad pitch.
+      const rowChecks = (arr, tagged, needLibs) => {
         const out = []
-        if (!String(libs.libraryPath || '').trim()) out.push('表格名里的库名前缀（先选表格）')
-        picked.forEach((x, idx) => {
-          const tag = picked.length > 1 ? ('第' + (idx + 1) + '条 ') : ''
+        arr.forEach((x, idx) => {
+          const tag = tagged && arr.length > 1 ? ('第' + (idx + 1) + '条 ') : ''
           if (!String(x.row.partNumber || '').trim()) out.push(tag + '料号')
           const fp = x.row.fpParts
           if (fp && Array.isArray(fp.fields)) {
@@ -438,8 +497,14 @@ window.__ModuleLoader__.load({
             out.push(tag + '封装')
           }
         })
+        if (needLibs && arr.length && !String(libs.libraryPath || '').trim()) out.unshift('表格名里的库名前缀（先选表格）')
         return out
-      })()
+      }
+      const editItems = items.filter(x => x.kind === 'edit')
+      const newItems = items.filter(x => x.kind !== 'edit' && x.ok && x.include)
+      // 新增行：必须先勾选；编辑行：不用勾选，库文件名用行里原有的
+      const missing = (newItems.length ? rowChecks(newItems, true, true) : ['勾选要写入的行'])
+      const missingEdit = editItems.length ? rowChecks(editItems, false, false) : []
 
       return h('div', { className: 'ma-root' },
         h('style', null, CSS),
@@ -468,7 +533,35 @@ window.__ModuleLoader__.load({
             (libs.libraryPath || '—') + ' · ' + (libs.footprintPath || '—') +
             (libs.libraryPath ? '' : '（先选表格）')),
 
-        h('div', { className: 'ma-sec' }, '② 粘贴商品链接'),
+        h('div', { className: 'ma-sec' }, '② 表格里的器件（点一行进来改）'),
+        h('div', { className: 'ma-row' },
+          h('input', { className: 'ma-inp grow', value: q, spellCheck: false,
+            placeholder: '筛选：型号 / 料号 / 类型 / 描述', onChange: e => setQ(e.target.value) }),
+          h('button', { className: 'ma-btn', onClick: () => loadRowsFor(), disabled: rowsBusy }, rowsBusy ? '读取中…' : '刷新列表')
+        ),
+        h('div', { className: 'ma-list' },
+          (function () {
+            const kw = q.trim().toLowerCase()
+            const list = kw ? existing.filter(r => [r.model, r.partNumber, r.type, r.partType, r.description, r.value, r.manufacturer]
+              .some(v => String(v || '').toLowerCase().includes(kw))) : existing
+            if (!list.length) {
+              return h('div', { className: 'ma-hint' }, rowsBusy ? '读取中…'
+                : (target ? (kw ? '没有匹配的行' : '工作表里还没有器件') : '先选目标表格'))
+            }
+            return list.map(r => h('button', {
+              key: r.row, className: 'ma-lrow', title: '点这一行在下面修改',
+              onClick: () => editRow(r),
+            },
+              h('span', { className: 'ma-lno' }, '#' + r.row),
+              h('span', { className: 'ma-ltype' }, r.type || '—'),
+              h('span', { className: 'ma-lmain' }, (r.model || '(无型号)') + (r.value ? ' · ' + r.value : '')),
+              h('span', { className: 'ma-lsub' }, [r.partType, r.description].filter(Boolean).join(' · '))
+            ))
+          })()
+        ),
+        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行已入库。点一行会打开下面的预览卡，改完点「保存修改」写回原行。'),
+
+        h('div', { className: 'ma-sec' }, '③ 粘贴商品链接'),
         h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',
           value: text, onChange: e => setText(e.target.value) }),
         h('div', { className: 'ma-btns' },
@@ -479,13 +572,17 @@ window.__ModuleLoader__.load({
 
         h('div', { className: 'ma-hint ' + msgKind }, msg),
 
-        items.length > 0 && h('div', null,
-          h('div', { className: 'ma-sec' }, '③ 核对预览（可修改）'),
-          items.map((it, i) => h('div', { key: i, className: 'ma-card' },
+        items.length > 0 && h('div', { id: 'ma-preview' },
+          h('div', { className: 'ma-sec' }, '④ 核对预览（可修改）'),
+          items.map((it, i) => h('div', { key: i, className: 'ma-card' + (it.kind === 'edit' ? ' ma-card-edit' : '') },
             h('div', { className: 'ma-card-h' },
-              h('label', null, h('input', { type: 'checkbox', checked: !!it.include, onChange: () => toggle(i), style: { marginRight: 6 } }), '写入'),
-              h('a', { className: 'ma-link', href: it.url, target: '_blank', rel: 'noreferrer' }, it.url.split('/').pop() || it.url),
-              h('button', { className: 'ma-btn', style: { padding: '2px 8px', fontSize: 11 }, onClick: () => removeItem(i) }, '移除')
+              it.kind === 'edit'
+                ? h('span', { className: 'ma-tag-edit' }, '第 ' + it.rowNum + ' 行 · 表格已有')
+                : h('label', null, h('input', { type: 'checkbox', checked: !!it.include, onChange: () => toggle(i), style: { marginRight: 6 } }), '写入'),
+              it.kind === 'edit'
+                ? h('span', { className: 'ma-link' }, (it.row.model || '') + (it.row.value ? ' · ' + it.row.value : ''))
+                : h('a', { className: 'ma-link', href: it.url, target: '_blank', rel: 'noreferrer' }, it.url.split('/').pop() || it.url),
+              h('button', { className: 'ma-btn', style: { padding: '2px 8px', fontSize: 11 }, onClick: () => removeItem(i) }, it.kind === 'edit' ? '取消' : '移除')
             ),
             it.error ? h('div', { className: 'ma-warn' }, '解析失败：' + it.error) :
               h('div', { className: 'ma-grid' }, (function () {
@@ -523,9 +620,12 @@ window.__ModuleLoader__.load({
             it.warnings && it.warnings.length > 0 && h('div', { className: 'ma-warn' }, '提示：' + it.warnings.join('；'))
           )),
           h('div', { className: 'ma-btns' },
-            h('button', { className: 'ma-btn primary', onClick: doWrite, disabled: busy === 'write' || missing.length > 0 },
+            editItems.length > 0 && h('button', { className: 'ma-btn primary', onClick: doSaveEdits, disabled: busy === 'edit' || missingEdit.length > 0 },
+              busy === 'edit' ? '保存中…' : ('保存修改（' + editItems.length + ' 行）')),
+            newItems.length > 0 && h('button', { className: 'ma-btn primary', onClick: doWrite, disabled: busy === 'write' || missing.length > 0 },
               busy === 'write' ? '写入中…' : '确认写入表格'),
-            missing.length > 0 && h('span', { className: 'ma-warn' }, '还需填写：' + missing.join('、') + '，填好后即可写入')
+            editItems.length > 0 && missingEdit.length > 0 && h('span', { className: 'ma-warn' }, '改行还缺：' + missingEdit.join('、')),
+            newItems.length > 0 && missing.length > 0 && h('span', { className: 'ma-warn' }, '还需填写：' + missing.join('、'))
           )
         ),
 

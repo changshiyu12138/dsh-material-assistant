@@ -100,6 +100,18 @@ async function doSetTarget(cfg, targetPath, sheetName) {
   writeState(cfg.dataDir, { targetPath, sheetName: sheet })
   return { ok: true, targetPath, sheetName: sheet, sheets, saved: true }
 }
+async function doRead(cfg) {
+  return runPy(cfg, { op: 'read', targetPath: cfg.targetPath, sheetName: cfg.sheetName, dataDir: cfg.dataDir })
+}
+async function doUpdate(cfg, updates) {
+  const clean = (Array.isArray(updates) ? updates : [])
+    .map(u => ({ row: u && u.row, values: (u && u.values) || {} }))
+  if (!clean.length) return { ok: false, error: 'updates 为空' }
+  const out = await runPy(cfg, {
+    op: 'update', targetPath: cfg.targetPath, sheetName: cfg.sheetName, dataDir: cfg.dataDir, updates: clean,
+  })
+  return { ...out, targetPath: cfg.targetPath, sheetName: cfg.sheetName }
+}
 async function doParse(cfg, urls) {
   const results = []
   for (const url of urls) {
@@ -154,8 +166,8 @@ const TOOL = {
     properties: {
       action: {
         type: 'string',
-        enum: ['rules', 'target', 'list_tables', 'parse_link', 'read', 'preview', 'append', 'undo'],
-        description: 'rules=规范速查; target=查看/设定当前表格; list_tables=列出候选表格; parse_link=抓取解析商品链接; read=读取现有行; preview=预览并查重; append=写入; undo=撤销行',
+        enum: ['rules', 'target', 'list_tables', 'parse_link', 'read', 'preview', 'append', 'update', 'undo'],
+        description: 'rules=规范速查; target=查看/设定当前表格; list_tables=列出候选表格; parse_link=抓取解析商品链接; read=读取现有行; preview=预览并查重; append=新增行; update=改已有行; undo=撤销行',
       },
       url: { type: 'string', description: 'parse_link 要解析的商品链接（立创商城 item 链接）。' },
       rows: {
@@ -165,6 +177,10 @@ const TOOL = {
       undoRows: {
         type: 'array', items: { type: 'number' },
         description: 'undo 时要清空的行号数组。',
+      },
+      updates: {
+        type: 'string',
+        description: 'update 用：行对象数组的 JSON 字符串，如 [{"row":2,"values":{"value":"0Ω 1%",...}}]。row 是表格里的实际行号；values 只给要改的字段（空字符串=清空该格）。',
       },
       targetPath: { type: 'string', description: '要写入的表格绝对路径（.xlsx）。target 动作用于设定；其它动作可临时覆盖。' },
       sheetName: { type: 'string', description: '工作表名；target 设定表格时可一并指定，缺省优先 New Material，否则用第一个工作表。' },
@@ -236,6 +252,13 @@ const TOOL = {
       return JSON.stringify(res)
     }
 
+    if (action === 'update') {
+      if (args && args.targetPath) cfg.targetPath = args.targetPath
+      let ups = args && args.updates
+      if (typeof ups === 'string') { try { ups = JSON.parse(ups) } catch (e) { return JSON.stringify({ ok: false, error: 'updates 不是合法 JSON: ' + e.message }) } }
+      return JSON.stringify(await doUpdate(cfg, ups))
+    }
+
     if (action === 'undo') {
       if (args && args.targetPath) cfg.targetPath = args.targetPath
       if (!Array.isArray(args.undoRows) || args.undoRows.length === 0) {
@@ -281,6 +304,20 @@ export function apply(ctx, config) {
           const body = await readJson(req)
           const urls = Array.isArray(body.urls) ? body.urls : (body.url ? [body.url] : [])
           return jsonResponse(await doParse(resolveConfig(TOOL_CONFIG), urls))
+        }),
+        reg('/api/material-assistant/read', ['POST'], async (req) => {
+          const body = await readJson(req)
+          const cfg = resolveConfig(TOOL_CONFIG)
+          if (body.targetPath) cfg.targetPath = body.targetPath
+          if (body.sheetName) cfg.sheetName = body.sheetName
+          return jsonResponse(await doRead(cfg))
+        }),
+        reg('/api/material-assistant/update', ['POST'], async (req) => {
+          const body = await readJson(req)
+          const cfg = resolveConfig(TOOL_CONFIG)
+          if (body.targetPath) cfg.targetPath = body.targetPath
+          if (body.sheetName) cfg.sheetName = body.sheetName
+          return jsonResponse(await doUpdate(cfg, body.updates))
         }),
         reg('/api/material-assistant/append', ['POST'], async (req) => {
           const body = await readJson(req)

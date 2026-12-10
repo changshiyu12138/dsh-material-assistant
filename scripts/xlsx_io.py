@@ -413,6 +413,57 @@ def append_rows(path, sheet_name, clean_rows, data_dir):
             "firstRow": needed[0], "lastRow": needed[-1]}
 
 
+def update_rows(path, sheet_name, updates, data_dir):
+    """改已有行：就地替换指定行的单元格（空值=清空该格，样式保留）。"""
+    zf = zipfile.ZipFile(path)
+    sheet_xml = find_sheet_xml(zf, sheet_name)
+    infos = zf.infolist()
+    data = {i.filename: zf.read(i.filename) for i in infos}
+    zf.close()
+    xml = data[sheet_xml].decode("utf-8")
+
+    changed, missing = [], []
+    for upd in updates:
+        try:
+            r = int(upd.get("row"))
+        except Exception:
+            missing.append({"row": upd.get("row"), "why": "行号非法"})
+            continue
+        m = re.search(r'<row r="%d"[^>]*>.*?</row>' % r, xml, re.S)
+        if not m:
+            missing.append({"row": r, "why": "该行不存在"})
+            continue
+        block = m.group(0)
+        cells = {}
+        values = upd.get("values") or {}
+        for k in COL_KEY:
+            v = values.get(k)
+            col = COLS[COL_KEY.index(k)]
+            if v is None or str(v).strip() == "":
+                block = clear_cell(block, col, r)
+                continue
+            res = replace_cell(block, col, r, v)
+            if isinstance(res, tuple):
+                # 这一行里没有该单元格：补一个（沿用同列样式）
+                style = cell_style(block, col, r)
+                new_cell = make_cell(col, r, style, v, col == "N" and _is_number(v))
+                block = block.replace("</row>", new_cell + "</row>", 1)
+            else:
+                block = res
+            cells[col] = v
+        xml = xml[:m.start()] + block + xml[m.end():]
+        changed.append({"row": r, "cells": cells})
+
+    bak = backup(path, data_dir)
+    tmp = path + ".tmp-%d" % os.getpid()
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zo:
+        for info in infos:
+            payload = xml.encode("utf-8") if info.filename == sheet_xml else data[info.filename]
+            zo.writestr(info, payload)
+    _safe_replace(tmp, path)
+    return {"updated": changed, "missing": missing, "backup": bak}
+
+
 def clear_rows(path, sheet_name, rows):
     zf = zipfile.ZipFile(path)
     sheet_xml = find_sheet_xml(zf, sheet_name)
@@ -1168,6 +1219,23 @@ def main():
             print(json.dumps({"ok": False, "error": "数据不完整", "errors": errors}, ensure_ascii=False))
             return
         print(json.dumps({"ok": True, **append_rows(path, sheet, clean, data_dir)}, ensure_ascii=False))
+    elif op == "update":
+        ups = cmd.get("updates") or []
+        if not ups:
+            print(json.dumps({"ok": False, "error": "updates 为空"}, ensure_ascii=False))
+            return
+        clean_all, errs_all = [], []
+        for i, u in enumerate(ups):
+            vals = u.get("values") or {}
+            clean, errs = normalize_rows([vals], lib_path, fp_path, path)
+            if errs:
+                for e in errs:
+                    errs_all.append({"index": i, "row": u.get("row"), "error": e["error"]})
+            clean_all.append({"row": u.get("row"), "values": clean[0] if clean else vals})
+        if errs_all:
+            print(json.dumps({"ok": False, "error": "数据不完整", "errors": errs_all}, ensure_ascii=False))
+            return
+        print(json.dumps({"ok": True, **update_rows(path, sheet, clean_all, data_dir)}, ensure_ascii=False))
     elif op == "undo":
         print(json.dumps({"ok": True, **clear_rows(path, sheet, cmd.get("rows", []))}, ensure_ascii=False))
     else:

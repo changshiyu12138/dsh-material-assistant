@@ -211,6 +211,8 @@ window.__ModuleLoader__.load({
       .ma-lsub{grid-column:2 / 4;color:var(--dsw-alias-label-tertiary,#8a8f99);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
       .ma-card-edit{border-color:var(--dsw-alias-state-business-primary,#4176e6)}
       .ma-tag-edit{color:var(--dsw-alias-state-business-primary,#4176e6);font-weight:600}
+      .ma-ask{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;padding:9px 11px;border:1px solid var(--dsw-alias-state-warn-secondary,#f7ad31);border-radius:var(--dsw-radius-sm,8px);background:color-mix(in srgb,var(--dsw-alias-state-warn-primary,#f59e0b) 12%,transparent)}
+      .ma-ask-t{flex:1 1 180px;font-size:12px;color:var(--dsw-alias-label-primary,#1f2329)}
       .ma-req{border-color:var(--dsw-alias-state-error-primary,#ff7875);background:color-mix(in srgb,var(--dsw-alias-state-error-primary,#ff7875) 12%,transparent)}
       .ma-ta{width:100%;box-sizing:border-box;min-height:76px;resize:vertical;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);padding:9px 11px;font-family:var(--ds-font-family-code,ui-monospace,Menlo,Consolas,monospace);font-size:12px;line-height:1.5;color:var(--dsw-alias-label-primary,#1f2329);background:var(--dsw-alias-bg-l2,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,transparent)));outline:none}
       .ma-ta::placeholder{color:var(--dsw-alias-label-caption,#9aa0a8);opacity:1}
@@ -310,6 +312,8 @@ window.__ModuleLoader__.load({
       const [existing, setExisting] = React.useState([])
       const [rowsBusy, setRowsBusy] = React.useState(false)
       const [q, setQ] = React.useState('')
+      // 未保存改动的确认条：{msg, yes, onYes}
+      const [ask, setAsk] = React.useState(null)
       // 库文件名不选：按表格名前缀自动推出（CSY_DBLib1.xlsx -> CSY_SCH.SchLib / CSY_PCB.PcbLib）
       const [libs, setLibs] = React.useState({ libraryPath: '', footprintPath: '', note: '' })
       const [text, setText] = React.useState(loadText)
@@ -333,6 +337,13 @@ window.__ModuleLoader__.load({
           setSavedAt(ts)
         } catch { /* storage may be unavailable */ }
       }, [text, items])
+
+      // 弹出“放弃改动？”确认时，把它滚到视野里，免得提示在屏幕外看不见
+      React.useEffect(() => {
+        if (!ask) return
+        const el = document.getElementById('ma-ask')
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      }, [ask])
 
       React.useEffect(() => {
         let alive = true
@@ -359,6 +370,8 @@ window.__ModuleLoader__.load({
         setBusy('')
         if (res && res.ok) {
           setTarget(res.targetPath); setSheet(res.sheetName); setSheets(res.sheets || [])
+          // 换了表格/工作表，编辑卡里的行号不再属于当前表，直接关掉，避免写错表
+          setItems(prev => prev.filter(x => x.kind !== 'edit')); setAsk(null)
           say('已设为当前表格：' + res.sheetName, 'ok')
           refreshLibs(); loadRowsFor(res.targetPath, res.sheetName)
         } else say('设定失败：' + (res && res.error || ''), 'err')
@@ -367,7 +380,8 @@ window.__ModuleLoader__.load({
         setBusy('target')
         const res = await api('/api/material-assistant/target', { targetPath: target, sheetName: sheet })
         setBusy('')
-        if (res && res.ok) { setSheet(res.sheetName); setSheets(res.sheets || []); say('已设为当前表格', 'ok'); refreshLibs(); loadRowsFor(target, res.sheetName) }
+        if (res && res.ok) { setSheet(res.sheetName); setSheets(res.sheets || []); say('已设为当前表格', 'ok'); refreshLibs(); loadRowsFor(target, res.sheetName)
+          setItems(prev => prev.filter(x => x.kind !== 'edit')); setAsk(null) }
         else say('设定失败：' + (res && res.error || ''), 'err')
       }
 
@@ -391,17 +405,43 @@ window.__ModuleLoader__.load({
         else say('读取表格内容失败：' + (res && res.error || ''), 'err')
       }
 
-      // 点列表里的一行 -> 在预览区打开这张卡（就地改，保存时写回原行）
       // 点列表里的一行 -> 在预览区打开这张卡（同一时间只开一张，换行会替换掉上一张）
-      const editRow = (r) => {
+      // 打开前如果上一张有未保存改动，先问一句再换。
+      const snapOf = (row) => COLS_ALL.map(c => String(row[c[1]] == null ? '' : row[c[1]])).join('\u0001')
+      const isDirty = (it) => !it || !it.snap || snapOf(it.row) !== it.snap
+      const openEdit = (r) => {
         const row = {}
         COLS_ALL.forEach(c => { row[c[1]] = r[c[1]] })
-        setItems(prev => [{ kind: 'edit', rowNum: r.row, url: '', ok: true, include: false, row },
+        setItems(prev => [{ kind: 'edit', rowNum: r.row, url: '', ok: true, include: false, row, snap: snapOf(row) },
           ...prev.filter(x => x.kind !== 'edit')])
+        setAsk(null)
         setTimeout(() => {
           const el = document.getElementById('ma-preview')
           if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
         }, 60)
+      }
+      const editRow = (r) => {
+        const cur = items.find(x => x.kind === 'edit')
+        if (cur && cur.rowNum !== r.row && isDirty(cur)) {
+          setAsk({
+            msg: '第 ' + cur.rowNum + ' 行还有没保存的改动，切到第 ' + r.row + ' 行会丢掉这些改动。',
+            yes: '放弃并切换', onYes: () => openEdit(r),
+          })
+          return
+        }
+        openEdit(r)
+      }
+      // 取消/移除编辑卡：有改动时也要确认
+      const closeEdit = (i) => {
+        const it = items[i]
+        if (it && it.kind === 'edit' && isDirty(it)) {
+          setAsk({
+            msg: '第 ' + it.rowNum + ' 行的改动还没保存，关掉就没了。',
+            yes: '放弃改动', onYes: () => { setItems(prev => prev.filter((_, idx) => idx !== i)); setAsk(null) },
+          })
+          return
+        }
+        removeItem(i)
       }
 
       const doSaveEdits = async () => {
@@ -577,6 +617,13 @@ window.__ModuleLoader__.load({
 
         h('div', { className: 'ma-hint ' + msgKind }, msg),
 
+        ask && h('div', { id: 'ma-ask', className: 'ma-ask' },
+          h('span', { className: 'ma-ask-t' }, ask.msg),
+          // 丢弃改动是破坏性操作，不做主按钮；「继续编辑」才是默认动作
+          h('button', { className: 'ma-btn', onClick: () => { const f = ask.onYes; setAsk(null); if (f) f() } }, ask.yes || '确定'),
+          h('button', { className: 'ma-btn primary', onClick: () => setAsk(null) }, '继续编辑')
+        ),
+
         items.length > 0 && h('div', { id: 'ma-preview' },
           h('div', { className: 'ma-sec' }, '④ 核对预览（可修改）'),
           items.map((it, i) => h('div', { key: i, className: 'ma-card' + (it.kind === 'edit' ? ' ma-card-edit' : '') },
@@ -587,7 +634,7 @@ window.__ModuleLoader__.load({
               it.kind === 'edit'
                 ? h('span', { className: 'ma-link' }, (it.row.model || '') + (it.row.value ? ' · ' + it.row.value : ''))
                 : h('a', { className: 'ma-link', href: it.url, target: '_blank', rel: 'noreferrer' }, it.url.split('/').pop() || it.url),
-              h('button', { className: 'ma-btn', style: { padding: '2px 8px', fontSize: 11 }, onClick: () => removeItem(i) }, it.kind === 'edit' ? '取消' : '移除')
+              h('button', { className: 'ma-btn', style: { padding: '2px 8px', fontSize: 11 }, onClick: () => (it.kind === 'edit' ? closeEdit(i) : removeItem(i)) }, it.kind === 'edit' ? '取消' : '移除')
             ),
             it.error ? h('div', { className: 'ma-warn' }, '解析失败：' + it.error) :
               h('div', { className: 'ma-grid' }, (function () {

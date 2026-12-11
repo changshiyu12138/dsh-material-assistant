@@ -170,9 +170,8 @@ window.__ModuleLoader__.load({
            ——这正是 DSH 自己 chipActive 的成对用法；不能再配 label-on-color（两个主题都是白色）。
          - 面板底色透明，直接继承所在侧栏/页面的底色，深浅主题都不会出现色块接缝。 */
       .ma-root{height:100%;overflow:auto;padding:20px 22px;box-sizing:border-box;color:var(--dsw-alias-label-primary,#1f2329);font-size:13px;line-height:1.6;background:transparent}
-      .ma-head{display:flex;align-items:center;gap:10px;margin-bottom:2px}
+      .ma-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
       .ma-title{font-size:16px;font-weight:650;color:var(--dsw-alias-label-primary,inherit)}
-      .ma-sub{color:var(--dsw-alias-label-tertiary,#8a8f99);margin:2px 0 14px}
       .ma-sec{margin:16px 0 8px;font-weight:600;display:flex;align-items:center;gap:8px;color:var(--dsw-alias-label-primary,inherit)}
       .ma-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
       .ma-inp{box-sizing:border-box;border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));border-radius:var(--dsw-radius-sm,8px);padding:7px 9px;font-family:var(--ds-font-family-code,ui-monospace,Menlo,Consolas,monospace);font-size:12px;color:var(--dsw-alias-label-primary,#1f2329);background:var(--dsw-alias-bg-l2,var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base,transparent)));outline:none}
@@ -224,7 +223,7 @@ window.__ModuleLoader__.load({
       .ma-btn.primary:hover{background:var(--dsw-alias-button-primary-hover,#43454a)}
       .ma-btn:disabled{cursor:not-allowed}
       .ma-btn.primary:disabled{background:var(--dsw-alias-button-primary-dimmed,#e6e8eb);color:var(--dsw-alias-label-tertiary,#8a8f99)}
-      .ma-hint{color:var(--dsw-alias-label-tertiary,#8a8f99);font-size:12px;margin-top:8px;min-height:16px}
+      .ma-hint{color:var(--dsw-alias-label-tertiary,#8a8f99);font-size:12px;margin-top:8px}
       .ma-hint.err{color:var(--dsw-alias-state-error-primary,#d4380d)}
       /* 成功绿在浅色主题里偏亮、在深色里偏暗：向当前主题的正文色混一档，两个主题都能读清 */
       .ma-hint.ok{color:color-mix(in srgb,var(--dsw-alias-state-success-primary,#22c55e) 70%,var(--dsw-alias-label-primary,#1f2329))}
@@ -250,7 +249,6 @@ window.__ModuleLoader__.load({
       .ma-table th,.ma-table td{border:1px solid var(--dsw-alias-border-l3,rgba(0,0,0,.12));padding:5px 8px;text-align:left;vertical-align:top}
       .ma-table th{background:var(--dsw-alias-card-fill,var(--dsw-alias-bg-layer-1));font-weight:600;white-space:nowrap}
       .ma-table code{font-family:var(--ds-font-family-code,ui-monospace,Menlo,Consolas,monospace);color:var(--dsw-alias-link,#4176e6)}
-      .ma-foot{color:var(--dsw-alias-label-tertiary,#9aa0a8);font-size:11.5px;margin-top:16px}
     `
 
     async function api(path, body) {
@@ -471,7 +469,7 @@ window.__ModuleLoader__.load({
         setBusy('')
         if (res && res.ok) {
           const rows = (res.updated || []).map(u => u.row).join(', ')
-          say('已改「' + (res.targetPath || target) + '」的第 ' + rows + ' 行。（写前已留安全副本）', 'ok')
+          say('已改第 ' + rows + ' 行（已备份）', 'ok')
           const done = new Set(updates.map(u => u.row))
           setItems(prev => prev.filter(x => !(x.kind === 'edit' && done.has(x.rowNum))))
           loadRowsFor()
@@ -488,7 +486,7 @@ window.__ModuleLoader__.load({
         const list = (res.items || []).map(it => ({ url: it.url, ok: !!(it && it.ok && it.row), row: it.row || {}, raw: (it && it.raw) || {}, warnings: it.warnings || [], error: it.error, include: !!(it && it.ok) }))
         setItems(list)
         const good = list.filter(x => x.ok).length
-        say('解析完成：成功 ' + good + ' / ' + list.length + ' 条，请在下方核对后写入', good ? 'ok' : 'err')
+        say('解析完成：' + good + ' / ' + list.length, good ? 'ok' : 'err')
       }
       const setField = (i, k, v) => setItems(prev => prev.map((it, idx) => idx === i ? { ...it, row: { ...it.row, [k]: v } } : it))
       const removeItem = (i) => setItems(prev => prev.filter((_, idx) => idx !== i))
@@ -505,7 +503,7 @@ window.__ModuleLoader__.load({
         if (!rows.length) { say('没有可写入的行', 'err'); return }
         const noPn = picked.filter(x => !String(x.row.partNumber || '').trim())
         if (noPn.length) {
-          say('有 ' + noPn.length + ' 条未填料号(B 列)，料号为必填项，请填写后再写入', 'err')
+          say('有 ' + noPn.length + ' 条缺料号(B)，填好才能写入', 'err')
           return
         }
         setBusy('write'); say('写入中…', '')
@@ -515,7 +513,7 @@ window.__ModuleLoader__.load({
           const rowsW = (res.written || []).map(w => w.row).join(', ')
           const tp = res.targetPath || target
           const sh = res.sheetName || sheet
-          say('已写入「' + tp + '」的「' + sh + '」工作表 第 ' + rowsW + ' 行。（写前已留安全副本，可在 backups 目录找回）', 'ok')
+          say('已写入第 ' + rowsW + ' 行（已备份）', 'ok')
           // 只移除已写入的行，未写入的（如取消勾选）继续保留
           const done = new Set(picked)
           setItems(prev => prev.filter(x => !done.has(x)))
@@ -566,7 +564,6 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'ma-root' },
         h('style', null, CSS),
         h('div', { className: 'ma-head' }, h(MaterialIcon, { size: 22 }), h('div', { className: 'ma-title' }, '物料助手')),
-        h('div', { className: 'ma-sub' }, '选好表格 → 粘贴立创链接 → 点「解析」→ 核对预览 → 「确认写入」。料号(B)需你手填，未填不能写入。'),
 
         h('div', { className: 'ma-sec' }, '① 目标表格'),
         h('div', { className: 'ma-row' },
@@ -581,16 +578,13 @@ window.__ModuleLoader__.load({
           h('button', { className: 'ma-btn', onClick: applyTarget, disabled: busy === 'target' }, '设为当前表格'),
           h('input', { type: 'file', accept: '.xlsx,.xlsm', ref: fileRef, style: { display: 'none' }, onChange: onPick })
         ),
-        h('div', { className: 'ma-hint' }, '当前写入目标：' + (target || '(未选)') + ' · ' + sheet),
-
         libs.note
           ? h('div', { className: 'ma-hint err' }, libs.note)
-          : h('div', { className: 'ma-hint' },
-            '库文件名（写进 G/I 列）按表格名前缀自动推出：' +
-            (libs.libraryPath || '—') + ' · ' + (libs.footprintPath || '—') +
-            (libs.libraryPath ? '' : '（先选表格）')),
+          : h('div', { className: 'ma-hint' }, libs.libraryPath
+            ? '库：' + libs.libraryPath + ' · ' + libs.footprintPath
+            : '库：选表格后自动补'),
 
-        h('div', { className: 'ma-sec' }, '② 表格里的器件（点一行进来改，一次一行）'),
+        h('div', { className: 'ma-sec' }, '② 表格里的器件'),
         h('div', { className: 'ma-row' },
           h('input', { className: 'ma-inp grow', value: q, spellCheck: false,
             placeholder: '筛选：型号 / 料号 / 类型 / 描述', onChange: e => setQ(e.target.value) }),
@@ -616,18 +610,18 @@ window.__ModuleLoader__.load({
             ))
           })()
         ),
-        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行已入库。一次只编辑一行：点一行打开下面的预览卡，改完点「保存修改」写回原行。'),
+        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行'),
 
-        h('div', { className: 'ma-sec' }, '③ 粘贴商品链接'),
+        h('div', { className: 'ma-sec' }, '③ 商品链接'),
         h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',
           value: text, onChange: e => setText(e.target.value) }),
         h('div', { className: 'ma-btns' },
           h('button', { className: 'ma-btn primary', onClick: doParse, disabled: busy === 'parse' }, busy === 'parse' ? '解析中…' : '解析'),
           h('button', { className: 'ma-btn', onClick: clearAll, title: '清除上次的解析结果与链接' }, '清除全部')
         ),
-        savedAt && h('div', { className: 'ma-hint' }, '已恢复上次内容（保存于 ' + savedAt + '），点「清除全部」才会清空。'),
+        savedAt && h('div', { className: 'ma-hint' }, '已恢复 ' + savedAt + ' 的内容'),
 
-        h('div', { className: 'ma-hint ' + msgKind }, msg),
+        msg && h('div', { className: 'ma-hint ' + msgKind }, msg),
 
         ask && h('div', { id: 'ma-ask', className: 'ma-ask' },
           h('span', { className: 'ma-ask-t' }, ask.msg),
@@ -637,7 +631,7 @@ window.__ModuleLoader__.load({
         ),
 
         items.length > 0 && h('div', { id: 'ma-preview' },
-          h('div', { className: 'ma-sec' }, '④ 核对预览（可修改）'),
+          h('div', { className: 'ma-sec' }, '④ 预览'),
           h('div', { className: 'ma-pvgrid' },
           items.map((it, i) => h('div', { key: i, className: 'ma-card' + (it.kind === 'edit' ? ' ma-card-edit' : '') },
             h('div', { className: 'ma-card-h' },
@@ -706,19 +700,18 @@ window.__ModuleLoader__.load({
               busy === 'edit' ? '保存中…' : ('保存修改（' + editItems.length + ' 行）')),
             newItems.length > 0 && h('button', { className: 'ma-btn primary', onClick: doWrite, disabled: busy === 'write' || missing.length > 0 },
               busy === 'write' ? '写入中…' : '确认写入表格'),
-            editItems.length > 0 && missingEdit.length > 0 && h('span', { className: 'ma-warn' }, '改行还缺：' + missingEdit.join('、')),
-            newItems.length > 0 && missing.length > 0 && h('span', { className: 'ma-warn' }, '还需填写：' + missing.join('、'))
+            editItems.length > 0 && missingEdit.length > 0 && h('span', { className: 'ma-warn' }, '缺：' + missingEdit.join('、')),
+            newItems.length > 0 && missing.length > 0 && h('span', { className: 'ma-warn' }, '缺：' + missing.join('、'))
           )
         ),
 
         h('details', { className: 'ma-details' },
-          h('summary', null, '会填哪些列（共 18 列，B 列料号需手填）'),
+          h('summary', null, '18 列说明'),
           h('table', { className: 'ma-table' },
             h('thead', null, h('tr', null, h('th', null, '列'), h('th', null, '名称'), h('th', null, '说明'))),
             h('tbody', null, COLS.map(([c, n, d]) => h('tr', { key: c }, h('td', null, h('code', null, c)), h('td', null, n), h('td', null, d))))
           )
-        ),
-        h('div', { className: 'ma-foot' }, '命名依据：PCB封装命名规范 + 原理图符号命名速查表。写入前在同目录自动备份。')
+        )
       )
     }
 

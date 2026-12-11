@@ -240,6 +240,16 @@ window.__ModuleLoader__.load({
       }
       .ma-pvgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:10px;align-items:start}
       .ma-pvgrid .ma-card{margin-top:0}
+      /* ② 器件列表 和 ③ 商品链接 左右并列；面板窄时自动上下堆叠 */
+      .ma-tops{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:4px 24px;align-items:start}
+      .ma-col{min-width:0}
+      .ma-col .ma-sec{margin-top:10px}
+      .ma-col-link .ma-ta{height:100%;min-height:150px}
+      .ma-tops{container-type:inline-size}
+      @container (max-width:760px){
+        .ma-tops{grid-template-columns:minmax(0,1fr)}
+        .ma-col-list{border-bottom:1px solid var(--dsw-alias-border-l2,rgba(0,0,0,.1));padding-bottom:4px}
+      }
       .ma-lab{font-size:12px;color:var(--dsw-alias-label-secondary,#4b5563);text-align:right}
       .ma-warn{color:color-mix(in srgb,var(--dsw-alias-state-warn-label,#dd8629) 72%,var(--dsw-alias-label-primary,#1f2329));font-size:11.5px;margin-top:6px}
       .ma-link{color:var(--dsw-alias-link,#4176e6);text-decoration:none;word-break:break-all}
@@ -584,44 +594,48 @@ window.__ModuleLoader__.load({
             ? '库：' + libs.libraryPath + ' · ' + libs.footprintPath
             : '库：选表格后自动补'),
 
-        h('div', { className: 'ma-sec' }, '② 表格里的器件'),
-        h('div', { className: 'ma-row' },
-          h('input', { className: 'ma-inp grow', value: q, spellCheck: false,
-            placeholder: '筛选：型号 / 料号 / 类型 / 描述', onChange: e => setQ(e.target.value) }),
-          h('button', { className: 'ma-btn', onClick: () => loadRowsFor(), disabled: rowsBusy }, rowsBusy ? '读取中…' : '刷新列表')
+        h('div', { className: 'ma-tops' },
+          h('div', { className: 'ma-col ma-col-list' },
+            h('div', { className: 'ma-sec' }, '② 表格里的器件'),
+            h('div', { className: 'ma-row' },
+              h('input', { className: 'ma-inp grow', value: q, spellCheck: false,
+                placeholder: '筛选：型号 / 料号 / 类型 / 描述', onChange: e => setQ(e.target.value) }),
+              h('button', { className: 'ma-btn', onClick: () => loadRowsFor(), disabled: rowsBusy }, rowsBusy ? '读取中…' : '刷新列表')
+            ),
+            h('div', { className: 'ma-list' },
+              (function () {
+                const kw = q.trim().toLowerCase()
+                const list = kw ? existing.filter(r => [r.model, r.partNumber, r.type, r.partType, r.description, r.value, r.manufacturer]
+                  .some(v => String(v || '').toLowerCase().includes(kw))) : existing
+                if (!list.length) {
+                  return h('div', { className: 'ma-hint' }, rowsBusy ? '读取中…'
+                    : (target ? (kw ? '没有匹配的行' : '工作表里还没有器件') : '先选目标表格'))
+                }
+                return list.map(r => h('button', {
+                  key: r.row, className: 'ma-lrow' + (editingRow === r.row ? ' on' : ''), title: '点这一行在下面修改',
+                  onClick: () => editRow(r),
+                },
+                  h('span', { className: 'ma-lno' }, '#' + r.row),
+                  h('span', { className: 'ma-ltype' }, r.type || '—'),
+                  h('span', { className: 'ma-lmain' }, (r.model || '(无型号)') + (r.value ? ' · ' + r.value : '')),
+                  h('span', { className: 'ma-lsub' }, [r.partType, r.description].filter(Boolean).join(' · '))
+                ))
+              })()
+            ),
+            h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行')
+          ),
+          h('div', { className: 'ma-col ma-col-link' },
+            h('div', { className: 'ma-sec' }, '③ 商品链接'),
+            h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',
+              value: text, onChange: e => setText(e.target.value) }),
+            h('div', { className: 'ma-btns' },
+              h('button', { className: 'ma-btn primary', onClick: doParse, disabled: busy === 'parse' }, busy === 'parse' ? '解析中…' : '解析'),
+              h('button', { className: 'ma-btn', onClick: clearAll, title: '清除上次的解析结果与链接' }, '清除全部')
+            ),
+            savedAt && h('div', { className: 'ma-hint' }, '已恢复 ' + savedAt + ' 的内容'),
+            msg && h('div', { className: 'ma-hint ' + msgKind }, msg)
+          )
         ),
-        h('div', { className: 'ma-list' },
-          (function () {
-            const kw = q.trim().toLowerCase()
-            const list = kw ? existing.filter(r => [r.model, r.partNumber, r.type, r.partType, r.description, r.value, r.manufacturer]
-              .some(v => String(v || '').toLowerCase().includes(kw))) : existing
-            if (!list.length) {
-              return h('div', { className: 'ma-hint' }, rowsBusy ? '读取中…'
-                : (target ? (kw ? '没有匹配的行' : '工作表里还没有器件') : '先选目标表格'))
-            }
-            return list.map(r => h('button', {
-              key: r.row, className: 'ma-lrow' + (editingRow === r.row ? ' on' : ''), title: '点这一行在下面修改',
-              onClick: () => editRow(r),
-            },
-              h('span', { className: 'ma-lno' }, '#' + r.row),
-              h('span', { className: 'ma-ltype' }, r.type || '—'),
-              h('span', { className: 'ma-lmain' }, (r.model || '(无型号)') + (r.value ? ' · ' + r.value : '')),
-              h('span', { className: 'ma-lsub' }, [r.partType, r.description].filter(Boolean).join(' · '))
-            ))
-          })()
-        ),
-        h('div', { className: 'ma-hint' }, '共 ' + existing.length + ' 行'),
-
-        h('div', { className: 'ma-sec' }, '③ 商品链接'),
-        h('textarea', { className: 'ma-ta', placeholder: '每行一个链接，例如：\nhttps://item.szlcsc.com/61537.html',
-          value: text, onChange: e => setText(e.target.value) }),
-        h('div', { className: 'ma-btns' },
-          h('button', { className: 'ma-btn primary', onClick: doParse, disabled: busy === 'parse' }, busy === 'parse' ? '解析中…' : '解析'),
-          h('button', { className: 'ma-btn', onClick: clearAll, title: '清除上次的解析结果与链接' }, '清除全部')
-        ),
-        savedAt && h('div', { className: 'ma-hint' }, '已恢复 ' + savedAt + ' 的内容'),
-
-        msg && h('div', { className: 'ma-hint ' + msgKind }, msg),
 
         ask && h('div', { id: 'ma-ask', className: 'ma-ask' },
           h('span', { className: 'ma-ask-t' }, ask.msg),
